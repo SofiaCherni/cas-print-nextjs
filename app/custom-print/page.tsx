@@ -5,7 +5,7 @@ import ConsentCheckbox from "@/components/ConsentCheckbox";
 import Button from "@/components/Button";
 import GarmentMockup from "@/components/custom-print/GarmentMockup";
 import { PRINT_FONTS, TEXT_COLORS } from "@/components/custom-print/fonts";
-import type { Garment, PrintFormat, Side } from "@/lib/garment-art";
+import type { Garment, PrintFormat, Side, Variant } from "@/lib/garment-art";
 import { trackLead } from "@/lib/analytics";
 import { BASE_PRICE_FALLBACK, GARMENT_RULES, PRINT_PRICE } from "@/lib/custom-print";
 import { FABRICS, FABRIC_ORDER, FabricKey, colorsByName, fabricTitle, getTemplate } from "@/lib/product-templates";
@@ -57,6 +57,7 @@ export default function CustomPrintPage() {
   const [garment, setGarment] = useState<Garment>("t-shirt");
   const [pickedFabric, setFabric] = useState<FabricKey>("standard");
   const [pickedFit, setFit] = useState<Fit>("unisex");
+  const [hoodieFit, setHoodieFit] = useState<Variant>("oversize");
   const [pickedSize, setSize] = useState("M");
   const [pickedColor, setColor] = useState("Чорний");
   const [side, setSide] = useState<Side>("front");
@@ -77,12 +78,15 @@ export default function CustomPrintPage() {
   const template = getTemplate(garmentDef.templateKey)!;
   const fabricKeys = FABRIC_ORDER.filter((k) => template.fabrics?.includes(k));
   const fabric: FabricKey | null = fabricKeys.length ? (fabricKeys.includes(pickedFabric) ? pickedFabric : fabricKeys[0]) : null;
+  // Яке фото показувати: футболка «Оверсайз» і худі «Оверсайз» мають окремі макети.
+  const variant: Variant = garment === "t-shirt" ? (fabric === "oversize" ? "oversize" : "classic") : garment === "hoodie" ? hoodieFit : "classic";
   const sizesByFit = (fabric ? FABRICS[fabric].sizesByFit : template.sizesByFit) as Partial<Record<Fit, string[]>>;
   const fits = Object.keys(sizesByFit) as Fit[];
   const fit: Fit = fits.includes(pickedFit) ? pickedFit : fits[0];
   const sizes = sizesByFit[fit] ?? [];
   const size = sizes.includes(pickedSize) ? pickedSize : sizes.includes("M") ? "M" : sizes[0] ?? "";
-  const colors = colorsByName(fabric ? FABRICS[fabric].colors : template.colors);
+  // Шопер на старому сайті лише чорний.
+  const colors = garment === "shopper" ? colorsByName(["Чорний"]) : colorsByName(fabric ? FABRICS[fabric].colors : template.colors);
   const colorObj = colors.find((c) => c.name === pickedColor) ?? colors[0];
   const color = colorObj?.name ?? "";
 
@@ -112,6 +116,11 @@ export default function CustomPrintPage() {
       return { front: fix(prev.front), back: fix(prev.back) };
     });
   }
+
+  // Інше фото — інша геометрія, тож зсув принта скидаємо.
+  useEffect(() => {
+    setSides((prev) => ({ front: { ...prev.front, offset: { x: 0, y: 0 } }, back: { ...prev.back, offset: { x: 0, y: 0 } } }));
+  }, [variant]);
 
   // Прибираємо object URL, щоб не накопичувати пам'ять.
   useEffect(() => () => {
@@ -151,7 +160,7 @@ export default function CustomPrintPage() {
       const what = s.kind === "text" ? `, напис «${s.text.trim().replace(/\n/g, " / ")}», шрифт ${fnt}, колір ${clr}` : ", картинка";
       return `${SIDE_LABEL[k]}: ${s.format}${what}, ${pos}`;
     });
-    const fullComment = [`Кількість: ${quantity}. Орієнтовна сума: ₴${total}.`, ...spec, comment].filter(Boolean).join("\n");
+    const fullComment = [`Кількість: ${quantity}. Орієнтовна сума: ₴${total}.`, garment === "hoodie" ? `Крій худі: ${hoodieFit === "oversize" ? "оверсайз" : "класичний"}` : "", ...spec, comment].filter(Boolean).join("\n");
 
     const fd = new FormData();
     const front = sides.front;
@@ -206,6 +215,7 @@ export default function CustomPrintPage() {
           <div className="mx-auto w-full max-w-[300px] aspect-[400/440] max-h-[34vh] md:max-w-none md:aspect-auto md:max-h-none md:h-[clamp(240px,calc(100vh-270px),420px)]">
             <GarmentMockup
               garment={garment}
+              variant={variant}
               side={curSide}
               colorHex={colorObj?.hex ?? "#0A0A0A"}
               printed={cur.printed}
@@ -268,6 +278,18 @@ export default function CustomPrintPage() {
             </Section>
           )}
 
+          {garment === "hoodie" && (
+            <Section title="Крій худі">
+              <div className="grid grid-cols-2 gap-2.5">
+                {([["oversize", "Оверсайз"], ["classic", "Класичний"]] as const).map(([v, label]) => (
+                  <button type="button" key={v} onClick={() => setHoodieFit(v)} className={`py-3 ${pill(hoodieFit === v)}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </Section>
+          )}
+
           <Section title={garment === "t-shirt" ? "Колір футболки" : "Колір"} aside={color}>
             <div className="grid grid-cols-9 gap-2.5">
               {colors.map((c) => (
@@ -297,9 +319,9 @@ export default function CustomPrintPage() {
           )}
 
           <Section title={template.sizeLabel === "ДОВЖИНА" ? "Довжина" : "Розмір"}>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.min(sizes.length, 8)}, minmax(0, 1fr))` }}>
               {sizes.map((sz) => (
-                <button type="button" key={sz} onClick={() => setSize(sz)} className={`min-w-[52px] px-3 h-11 ${pill(size === sz)}`}>
+                <button type="button" key={sz} onClick={() => setSize(sz)} className={`h-11 px-1 ${pill(size === sz)}`}>
                   {sz}
                 </button>
               ))}
@@ -402,13 +424,14 @@ export default function CustomPrintPage() {
             </Section>
           )}
 
-          <Section title="Кількість">
+          <section className="py-5 border-t border-line flex items-center justify-between">
+            <h3 className="font-display font-bold text-base">Кількість</h3>
             <div className="flex items-center border border-line w-fit">
               <button type="button" onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="w-12 h-12 text-lg" aria-label="Зменшити кількість">−</button>
               <span className="w-12 text-center text-sm font-semibold">{quantity}</span>
               <button type="button" onClick={() => setQuantity((q) => Math.min(999, q + 1))} className="w-12 h-12 text-lg" aria-label="Збільшити кількість">+</button>
             </div>
-          </Section>
+          </section>
 
           <div className="border border-line bg-bgSoft rounded p-4 text-sm space-y-2">
             <div className="flex justify-between">
