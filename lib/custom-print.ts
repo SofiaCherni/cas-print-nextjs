@@ -21,6 +21,25 @@ export const BASE_PRICE_FALLBACK: Partial<Record<Garment, number>> = {
   shopper: 250
 };
 
+/**
+ * Для напису замість формату A6…A3 показуємо три розміри. Кожен розмір відповідає
+ * формату принта (від нього рахується ціна); scale — наскільки напис заповнює область.
+ */
+export function textSizeOptions(garment: Garment): { key: "s" | "m" | "l"; label: string; format: PrintFormat; scale: number }[] {
+  if (garment === "cap") {
+    return [
+      { key: "s", label: "Малий", format: "A7", scale: 1 },
+      { key: "m", label: "Середній", format: "A6", scale: 0.7 },
+      { key: "l", label: "Великий", format: "A6", scale: 1 }
+    ];
+  }
+  return [
+    { key: "s", label: "Малий", format: "A6", scale: 1 },
+    { key: "m", label: "Середній", format: "A5", scale: 1 },
+    { key: "l", label: "Великий", format: "A4", scale: 1 }
+  ];
+}
+
 /** Які формати й сторони доступні для кожного виробу. */
 export const GARMENT_RULES: Record<Garment, { sides: 1 | 2; formats: PrintFormat[]; defaultFormat: PrintFormat }> = {
   "t-shirt": { sides: 2, formats: ["A6", "A5", "A4", "A3"], defaultFormat: "A4" },

@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 import ConsentCheckbox from "@/components/ConsentCheckbox";
 import Button from "@/components/Button";
 import GarmentMockup from "@/components/custom-print/GarmentMockup";
-import { PRINT_FONTS, TEXT_COLORS, TEXT_SIZES } from "@/components/custom-print/fonts";
+import { PRINT_FONTS, TEXT_COLORS } from "@/components/custom-print/fonts";
 import type { Garment, PrintFormat, Side, Variant } from "@/lib/garment-art";
 import { trackLead } from "@/lib/analytics";
-import { BASE_PRICE_FALLBACK, GARMENT_RULES, PRINT_PRICE } from "@/lib/custom-print";
+import { BASE_PRICE_FALLBACK, GARMENT_RULES, PRINT_PRICE, textSizeOptions } from "@/lib/custom-print";
 import { FABRICS, FABRIC_ORDER, FabricKey, colorsByName, fabricTitle, getTemplate } from "@/lib/product-templates";
 import { Fit } from "@/lib/types";
 
@@ -100,6 +100,8 @@ export default function CustomPrintPage() {
 
   const curSide: Side = rules.sides === 2 ? side : "front";
   const cur = sides[curSide];
+  const textSizes = textSizeOptions(garment);
+  const curTextSize = textSizes.find((t) => t.key === cur.textSize) ?? textSizes[2];
   const font = PRINT_FONTS.find((f) => f.key === cur.font) ?? PRINT_FONTS[0];
   const patch = (s: Side, p: Partial<SideState>) => setSides((prev) => ({ ...prev, [s]: { ...prev[s], ...p } }));
 
@@ -111,7 +113,9 @@ export default function CustomPrintPage() {
     setSides((prev) => {
       const fix = (s: SideState): SideState => ({
         ...s,
-        format: r.formats.includes(s.format) ? s.format : r.defaultFormat,
+        format: s.kind === "text"
+          ? textSizeOptions(g).find((t) => t.key === s.textSize)?.format ?? r.defaultFormat
+          : r.formats.includes(s.format) ? s.format : r.defaultFormat,
         offset: { x: 0, y: 0 }
       });
       return { front: fix(prev.front), back: fix(prev.back) };
@@ -158,7 +162,7 @@ export default function CustomPrintPage() {
       const pos = `зсув ${Math.round(s.offset.x)}/${Math.round(s.offset.y)}`;
       const fnt = PRINT_FONTS.find((f) => f.key === s.font)?.label ?? s.font;
       const clr = TEXT_COLORS.find((c) => c.hex === s.textColor)?.name ?? "авто";
-      const what = s.kind === "text" ? `, напис «${s.text.trim().replace(/\n/g, " / ")}», шрифт ${fnt}, розмір ${TEXT_SIZES.find((t) => t.key === s.textSize)?.label ?? "великий"}, колір ${clr}` : ", картинка";
+      const what = s.kind === "text" ? `, напис «${s.text.trim().replace(/\n/g, " / ")}», шрифт ${fnt}, розмір ${textSizeOptions(garment).find((t) => t.key === s.textSize)?.label ?? "великий"}, колір ${clr}` : ", картинка";
       return `${SIDE_LABEL[k]}: ${s.format}${what}, ${pos}`;
     });
     const fullComment = [`Кількість: ${quantity}. Орієнтовна сума: ₴${total}.`, garment === "hoodie" ? `Крій худі: ${hoodieFit === "oversize" ? "оверсайз" : "класичний"}` : "", ...spec, comment].filter(Boolean).join("\n");
@@ -226,13 +230,13 @@ export default function CustomPrintPage() {
               fontFamily={font.family}
               fontWeight={font.weight}
               textColor={cur.textColor}
-              textScale={(TEXT_SIZES.find((t) => t.key === cur.textSize) ?? TEXT_SIZES[2]).scale}
+              textScale={cur.kind === "text" ? curTextSize.scale : 1}
               offset={cur.offset}
               onOffset={(o) => patch(curSide, { offset: o })}
             />
           </div>
           <div className="text-center px-5 pb-3">
-            <p className="font-display font-bold text-sm">{cur.printed ? `Принт ${cur.format}` : "Без принта"}</p>
+            <p className="font-display font-bold text-sm">{cur.printed ? (cur.kind === "text" ? `Напис · ${curTextSize.label.toLowerCase()}` : `Принт ${cur.format}`) : "Без принта"}</p>
             <p className="text-[11px] text-bg/60 leading-snug mt-0.5">
               {cur.printed ? "Принт можна рухати по макету — надрукуємо так, як на макеті" : `${SIDE_LABEL[curSide]}: без нанесення`}
             </p>
@@ -330,8 +334,22 @@ export default function CustomPrintPage() {
             </div>
           </Section>
 
-          <Section title="Формат принта" aside={rules.sides === 2 ? SIDE_WHERE[curSide] : undefined}>
+          <Section title={cur.kind === "text" ? "Розмір напису" : "Формат принта"} aside={rules.sides === 2 ? SIDE_WHERE[curSide] : undefined}>
             {cur.printed ? (
+              cur.kind === "text" ? (
+                <div className="grid grid-cols-3 gap-2.5">
+                  {textSizes.map((t) => (
+                    <button
+                      type="button"
+                      key={t.key}
+                      onClick={() => patch(curSide, { textSize: t.key, format: t.format, offset: { x: 0, y: 0 } })}
+                      className={`py-3 ${pill(cur.textSize === t.key)}`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
               <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${rules.formats.length}, minmax(0, 1fr))` }}>
                 {rules.formats.map((f) => (
                   <button type="button" key={f} onClick={() => patch(curSide, { format: f, offset: { x: 0, y: 0 } })} className={`py-3 ${pill(cur.format === f)}`}>
@@ -339,6 +357,7 @@ export default function CustomPrintPage() {
                   </button>
                 ))}
               </div>
+              )
             ) : (
               <button type="button" onClick={() => patch(curSide, { printed: true })} className="w-full py-3 border border-dashed border-line text-sm font-semibold">
                 + Додати принт{rules.sides === 2 ? ` ${SIDE_WHERE[curSide]}` : ""}
@@ -353,7 +372,7 @@ export default function CustomPrintPage() {
                   <button
                     type="button"
                     key={k}
-                    onClick={() => patch(curSide, { kind: k })}
+                    onClick={() => patch(curSide, k === "text" ? { kind: k, format: curTextSize.format, offset: { x: 0, y: 0 } } : { kind: k })}
                     className={`py-2.5 text-sm font-semibold rounded ${cur.kind === k ? "bg-paper text-bg" : "text-paper"}`}
                   >
                     {k === "image" ? "Картинка" : "Напис"}
@@ -377,15 +396,6 @@ export default function CustomPrintPage() {
                     placeholder="Напис для нанесення (до 3 рядків)"
                     className="w-full bg-bgSoft border border-line px-4 py-3 text-sm resize-none"
                   />
-
-                  <p className="text-xs text-muted mt-4 mb-2">Розмір напису</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {TEXT_SIZES.map((t) => (
-                      <button type="button" key={t.key} onClick={() => patch(curSide, { textSize: t.key })} className={`py-3 ${pill(cur.textSize === t.key)}`}>
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
 
                   <p className="text-xs text-muted mt-4 mb-2">Шрифт</p>
                   <div className="grid grid-cols-3 gap-2">
