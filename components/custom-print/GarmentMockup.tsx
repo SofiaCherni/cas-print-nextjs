@@ -18,6 +18,8 @@ interface Props {
   fontWeight: number;
   /** null = автоматичний колір напису. */
   textColor: string | null;
+  /** Множник розміру напису: 1 = на всю область принта. */
+  textScale: number;
   /** Зсув принта від початкового положення, у координатах макета. */
   offset: { x: number; y: number };
   onOffset: (o: { x: number; y: number }) => void;
@@ -26,7 +28,7 @@ interface Props {
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export default function GarmentMockup({
-  garment, variant, side, colorHex, printed, format, imageUrl, text, fontFamily, fontWeight, textColor, offset, onOffset
+  garment, variant, side, colorHex, printed, format, imageUrl, text, fontFamily, fontWeight, textColor, textScale, offset, onOffset
 }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const textRef = useRef<SVGTextElement>(null);
@@ -74,7 +76,7 @@ export default function GarmentMockup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, fontFamily, fontWeight, fontTick, hasText]);
 
-  const scale = bbox ? Math.min((w * 0.94) / bbox.w, (h * 0.94) / bbox.h, 3) : 1;
+  const scale = bbox ? Math.min((w * 0.94) / bbox.w, (h * 0.94) / bbox.h, 3) * textScale : 1;
 
   function toSvg(e: React.PointerEvent) {
     const svg = svgRef.current!;

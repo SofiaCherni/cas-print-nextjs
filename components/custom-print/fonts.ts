@@ -50,5 +50,16 @@ export const TEXT_COLORS: { name: string; hex: string | null }[] = [
   { name: "Жовтий", hex: "#F5C400" },
   { name: "Синій", hex: "#2255A4" },
   { name: "Рожевий", hex: "#F06CA5" },
-  { name: "Зелений", hex: "#2E9E4F" }
+  { name: "Зелений", hex: "#2E9E4F" },
+  { name: "Помаранчевий", hex: "#F5821F" },
+  { name: "Фіолетовий", hex: "#6A0DAD" },
+  { name: "Блакитний", hex: "#7EC8E3" },
+  { name: "Сірий", hex: "#9B9B9B" }
+];
+
+/** Три розміри напису: частка області принта, яку він займає. */
+export const TEXT_SIZES: { key: "s" | "m" | "l"; label: string; scale: number }[] = [
+  { key: "s", label: "Малий", scale: 0.5 },
+  { key: "m", label: "Середній", scale: 0.75 },
+  { key: "l", label: "Великий", scale: 1 }
 ];

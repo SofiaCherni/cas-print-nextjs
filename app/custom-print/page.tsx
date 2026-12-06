@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import ConsentCheckbox from "@/components/ConsentCheckbox";
 import Button from "@/components/Button";
 import GarmentMockup from "@/components/custom-print/GarmentMockup";
-import { PRINT_FONTS, TEXT_COLORS } from "@/components/custom-print/fonts";
+import { PRINT_FONTS, TEXT_COLORS, TEXT_SIZES } from "@/components/custom-print/fonts";
 import type { Garment, PrintFormat, Side, Variant } from "@/lib/garment-art";
 import { trackLead } from "@/lib/analytics";
 import { BASE_PRICE_FALLBACK, GARMENT_RULES, PRINT_PRICE } from "@/lib/custom-print";
@@ -32,10 +32,11 @@ interface SideState {
   text: string;
   font: string;
   textColor: string | null;
+  textSize: "s" | "m" | "l";
   offset: { x: number; y: number };
 }
 const newSide = (printed: boolean): SideState => ({
-  printed, format: "A4", kind: "image", file: null, previewUrl: null, text: "", font: "montserrat", textColor: null, offset: { x: 0, y: 0 }
+  printed, format: "A4", kind: "image", file: null, previewUrl: null, text: "", font: "montserrat", textColor: null, textSize: "l", offset: { x: 0, y: 0 }
 });
 
 const pill = (active: boolean) =>
@@ -157,7 +158,7 @@ export default function CustomPrintPage() {
       const pos = `зсув ${Math.round(s.offset.x)}/${Math.round(s.offset.y)}`;
       const fnt = PRINT_FONTS.find((f) => f.key === s.font)?.label ?? s.font;
       const clr = TEXT_COLORS.find((c) => c.hex === s.textColor)?.name ?? "авто";
-      const what = s.kind === "text" ? `, напис «${s.text.trim().replace(/\n/g, " / ")}», шрифт ${fnt}, колір ${clr}` : ", картинка";
+      const what = s.kind === "text" ? `, напис «${s.text.trim().replace(/\n/g, " / ")}», шрифт ${fnt}, розмір ${TEXT_SIZES.find((t) => t.key === s.textSize)?.label ?? "великий"}, колір ${clr}` : ", картинка";
       return `${SIDE_LABEL[k]}: ${s.format}${what}, ${pos}`;
     });
     const fullComment = [`Кількість: ${quantity}. Орієнтовна сума: ₴${total}.`, garment === "hoodie" ? `Крій худі: ${hoodieFit === "oversize" ? "оверсайз" : "класичний"}` : "", ...spec, comment].filter(Boolean).join("\n");
@@ -225,6 +226,7 @@ export default function CustomPrintPage() {
               fontFamily={font.family}
               fontWeight={font.weight}
               textColor={cur.textColor}
+              textScale={(TEXT_SIZES.find((t) => t.key === cur.textSize) ?? TEXT_SIZES[2]).scale}
               offset={cur.offset}
               onOffset={(o) => patch(curSide, { offset: o })}
             />
@@ -375,6 +377,15 @@ export default function CustomPrintPage() {
                     placeholder="Напис для нанесення (до 3 рядків)"
                     className="w-full bg-bgSoft border border-line px-4 py-3 text-sm resize-none"
                   />
+
+                  <p className="text-xs text-muted mt-4 mb-2">Розмір напису</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {TEXT_SIZES.map((t) => (
+                      <button type="button" key={t.key} onClick={() => patch(curSide, { textSize: t.key })} className={`py-3 ${pill(cur.textSize === t.key)}`}>
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
 
                   <p className="text-xs text-muted mt-4 mb-2">Шрифт</p>
                   <div className="grid grid-cols-3 gap-2">
