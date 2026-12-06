@@ -1,61 +1,77 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Garment, PRINT_CFG, PrintFormat, Side, VIEW_H, VIEW_W, formatBox, garmentSvg, isDark
+} from "@/lib/garment-art";
 
-export type PrintFormat = "A6" | "A5" | "A4" | "A3";
-export type Side = "front" | "back";
-
-// Розмір області принта у координатах макета (viewBox 400×440). A4 ≈ 29×21 см → пропорція 1 : 1.41
-export const FORMAT_BOX: Record<PrintFormat, { w: number; h: number }> = {
-  A6: { w: 62, h: 88 },
-  A5: { w: 88, h: 124 },
-  A4: { w: 124, h: 175 },
-  A3: { w: 175, h: 247 }
-};
-export const PRINT_TOP = 120; // верхній край області принта від коміра
-export const VIEW_W = 400;
-export const VIEW_H = 440;
-
-function isDark(hex: string) {
-  const h = hex.replace("#", "");
-  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
-  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.5;
-}
+export type { PrintFormat, Side, Garment };
 
 interface Props {
-  garment: "t-shirt" | "sweatshirt" | "hoodie";
+  garment: Garment;
   side: Side;
   colorHex: string;
   printed: boolean;
   format: PrintFormat;
   imageUrl: string | null;
   text: string;
-  /** Зсув принта від центру, у координатах макета. */
+  fontFamily: string;
+  fontWeight: number;
+  /** null = автоматичний колір напису. */
+  textColor: string | null;
+  /** Зсув принта від початкового положення, у координатах макета. */
   offset: { x: number; y: number };
   onOffset: (o: { x: number; y: number }) => void;
 }
 
-export default function GarmentMockup({ garment, side, colorHex, printed, format, imageUrl, text, offset, onOffset }: Props) {
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+export default function GarmentMockup({
+  garment, side, colorHex, printed, format, imageUrl, text, fontFamily, fontWeight, textColor, offset, onOffset
+}: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const textRef = useRef<SVGTextElement>(null);
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number } | null>(null);
+  const [bbox, setBbox] = useState<{ y: number; w: number; h: number } | null>(null);
+  const [fontTick, setFontTick] = useState(0);
 
   const dark = isDark(colorHex);
   const ink = dark ? "#F2EEE8" : "#1a1a1a";
-  const { w, h } = FORMAT_BOX[format];
-  const long = garment !== "t-shirt";
+  const { w, h } = formatBox(garment, format);
+  const cfg = PRINT_CFG[garment][side];
 
-  // Ліміти руху: принт не виходить за тулуб (x: 100…300).
-  const limX = Math.max(0, (192 - w) / 2);
-  const minY = 70 - PRINT_TOP;
-  const maxY = 395 - (PRINT_TOP + h);
-  const clamp = (o: { x: number; y: number }) => ({
-    x: Math.max(-limX, Math.min(limX, o.x)),
-    y: Math.max(minY, Math.min(maxY, o.y))
+  // Межі руху: принт не виходить за тулуб (або за передню панель кепки).
+  const room = Math.max(0, (cfg.x1 - cfg.x0 - w) / 2);
+  const minY = cfg.y0;
+  const maxY = Math.max(cfg.y0, cfg.y1 - h);
+  const limit = (o: { x: number; y: number }) => ({
+    x: clamp(o.x, -room, room),
+    y: clamp(cfg.top + o.y, minY, maxY) - cfg.top
   });
+  const x = 200 - w / 2 + clamp(offset.x, -room, room);
+  const y = clamp(cfg.top + offset.y, minY, maxY);
 
-  const x = 200 - w / 2 + offset.x;
-  const y = PRINT_TOP + offset.y;
+  const lines = text.split("\n").slice(0, 3).map((l) => l.trim()).filter(Boolean);
+  const hasText = !imageUrl && lines.length > 0;
+  const empty = !imageUrl && !hasText;
+
+  // Підтягуємо шрифт і міряємо готовий напис, щоб вписати його в область принта.
+  useEffect(() => {
+    if (!hasText || typeof document === "undefined" || !document.fonts) return;
+    let alive = true;
+    document.fonts.load(`${fontWeight} 40px ${fontFamily}`, lines.join(" ")).then(() => alive && setFontTick((t) => t + 1)).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fontFamily, fontWeight, text, hasText]);
+
+  useEffect(() => {
+    if (!hasText || !textRef.current) { setBbox(null); return; }
+    const b = textRef.current.getBBox();
+    if (b.width > 0 && b.height > 0) setBbox({ y: b.y, w: b.width, h: b.height });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, fontFamily, fontWeight, fontTick, hasText]);
+
+  const scale = bbox ? Math.min((w * 0.94) / bbox.w, (h * 0.94) / bbox.h, 3) : 1;
 
   function toSvg(e: React.PointerEvent) {
     const svg = svgRef.current!;
@@ -66,46 +82,9 @@ export default function GarmentMockup({ garment, side, colorHex, printed, format
     return { px: p.x, py: p.y };
   }
 
-  const neckY = side === "front" ? 92 : 62;
-  const body = long
-    ? `M140 40 L92 62 L46 270 L86 282 L104 170 L104 398 Q200 410 296 398 L296 170 L314 282 L354 270 L308 62 L260 40 Q200 ${neckY} 140 40 Z`
-    : `M140 40 L92 62 L34 132 L70 168 L104 142 L104 398 Q200 410 296 398 L296 142 L330 168 L366 132 L308 62 L260 40 Q200 ${neckY} 140 40 Z`;
-  const collar = `M140 40 Q200 ${neckY} 260 40`;
-
-  const empty = !imageUrl && !text.trim();
-
   return (
-    <svg
-      ref={svgRef}
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-      className="w-full h-full touch-none select-none"
-      role="img"
-      aria-label="Макет виробу"
-    >
-      <defs>
-        <linearGradient id="shade" x1="0" x2="1">
-          <stop offset="0" stopColor="#000" stopOpacity="0.18" />
-          <stop offset="0.25" stopColor="#000" stopOpacity="0" />
-          <stop offset="0.75" stopColor="#000" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.18" />
-        </linearGradient>
-        <clipPath id="printClip">
-          <rect x={x} y={y} width={w} height={h} />
-        </clipPath>
-      </defs>
-
-      <ellipse cx="200" cy="414" rx="118" ry="9" fill="rgba(0,0,0,0.18)" />
-      <path d={body} fill={colorHex} stroke="rgba(0,0,0,0.45)" strokeWidth="1.5" strokeLinejoin="round" />
-      <path d={body} fill="url(#shade)" />
-      {dark && (
-        <g stroke="rgba(255,255,255,0.10)" strokeWidth="2" fill="none" strokeLinecap="round">
-          <path d="M104 150 Q112 280 108 396" />
-          <path d="M296 150 Q288 280 292 396" />
-          <path d="M140 44 Q122 60 92 66" />
-          <path d="M260 44 Q278 60 308 66" />
-        </g>
-      )}
-      <path d={collar} fill="none" stroke={dark ? "rgba(255,255,255,0.28)" : "rgba(0,0,0,0.25)"} strokeWidth="5" strokeLinecap="round" />
+    <svg ref={svgRef} viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} className="w-full h-full touch-none select-none" role="img" aria-label="Макет виробу">
+      <g dangerouslySetInnerHTML={{ __html: garmentSvg({ garment, side, colorHex }, "gm") }} />
 
       {printed && (
         <g
@@ -118,34 +97,36 @@ export default function GarmentMockup({ garment, side, colorHex, printed, format
           onPointerMove={(e) => {
             if (!drag.current) return;
             const p = toSvg(e);
-            onOffset(clamp({ x: drag.current.ox + (p.px - drag.current.sx), y: drag.current.oy + (p.py - drag.current.sy) }));
+            onOffset(limit({ x: drag.current.ox + (p.px - drag.current.sx), y: drag.current.oy + (p.py - drag.current.sy) }));
           }}
           onPointerUp={() => (drag.current = null)}
           onPointerCancel={() => (drag.current = null)}
         >
           <rect x={x} y={y} width={w} height={h} fill="transparent" />
+          <clipPath id="gm-print-clip"><rect x={x} y={y} width={w} height={h} /></clipPath>
           {imageUrl && (
-            <image href={imageUrl} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid meet" clipPath="url(#printClip)" />
+            <image href={imageUrl} x={x} y={y} width={w} height={h} preserveAspectRatio="xMidYMid meet" clipPath="url(#gm-print-clip)" />
           )}
-          {!imageUrl && text.trim() && (
-            <text
-              x={x + w / 2}
-              y={y + h / 2}
-              textAnchor="middle"
-              dominantBaseline="middle"
-              fill={ink}
-              fontFamily="var(--font-archivo), sans-serif"
-              fontWeight="800"
-              fontSize={Math.max(10, Math.min(34, (w * 1.6) / Math.max(4, text.trim().length)))}
-            >
-              {text.trim().slice(0, 40)}
-            </text>
+          {hasText && (
+            <g transform={`translate(${x + w / 2} ${y + h / 2}) scale(${scale}) translate(0 ${bbox ? -(bbox.y + bbox.h / 2) : 0})`} opacity={bbox ? 1 : 0}>
+              <text
+                ref={textRef}
+                textAnchor="middle"
+                fill={textColor ?? ink}
+                style={{ fontFamily, fontWeight }}
+                fontSize="40"
+              >
+                {lines.map((l, i) => (
+                  <tspan key={i} x="0" dy={i === 0 ? 0 : "1.15em"}>{l}</tspan>
+                ))}
+              </text>
+            </g>
           )}
           <rect x={x} y={y} width={w} height={h} fill="none" stroke={ink} strokeOpacity="0.55" strokeWidth="1.5" strokeDasharray="5 4" />
           {empty && (
-            <text x={x + w / 2} y={y + h / 2} textAnchor="middle" fill={ink} fillOpacity="0.55" fontSize="11" fontFamily="sans-serif">
+            <text x={x + w / 2} y={y + h / 2} textAnchor="middle" fill={ink} fillOpacity="0.55" fontSize={w < 80 ? 9 : 11} fontFamily="sans-serif">
               <tspan x={x + w / 2} dy="-0.2em">{format}</tspan>
-              <tspan x={x + w / 2} dy="1.3em">ваша картинка</tspan>
+              <tspan x={x + w / 2} dy="1.3em">{w < 80 ? "принт" : "ваша картинка"}</tspan>
             </text>
           )}
         </g>

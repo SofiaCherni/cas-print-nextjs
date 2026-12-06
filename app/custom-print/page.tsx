@@ -3,19 +3,21 @@
 import { useEffect, useState } from "react";
 import ConsentCheckbox from "@/components/ConsentCheckbox";
 import Button from "@/components/Button";
-import GarmentMockup, { PrintFormat, Side } from "@/components/custom-print/GarmentMockup";
+import GarmentMockup from "@/components/custom-print/GarmentMockup";
+import { PRINT_FONTS, TEXT_COLORS } from "@/components/custom-print/fonts";
+import type { Garment, PrintFormat, Side } from "@/lib/garment-art";
 import { trackLead } from "@/lib/analytics";
-import { PRINT_FORMATS, PRINT_PRICE } from "@/lib/custom-print";
+import { BASE_PRICE_FALLBACK, GARMENT_RULES, PRINT_PRICE } from "@/lib/custom-print";
 import { FABRICS, FABRIC_ORDER, FabricKey, colorsByName, fabricTitle, getTemplate } from "@/lib/product-templates";
 import { Fit } from "@/lib/types";
-
-type Garment = "t-shirt" | "sweatshirt" | "hoodie";
 
 // Річ → шаблон з lib/product-templates.ts: звідти беруться розміри, фасони, кольори й тканини.
 const GARMENTS: { value: Garment; label: string; templateKey: string }[] = [
   { value: "t-shirt", label: "Футболка", templateKey: "tshirt-classic" },
   { value: "sweatshirt", label: "Світшот", templateKey: "sweatshirt" },
-  { value: "hoodie", label: "Худі", templateKey: "hoodie" }
+  { value: "hoodie", label: "Худі", templateKey: "hoodie" },
+  { value: "cap", label: "Кепка", templateKey: "cap" },
+  { value: "shopper", label: "Шопер", templateKey: "shopper" }
 ];
 const FIT_LABEL: Record<Fit, string> = { unisex: "Унісекс", women: "Жіночий" };
 const SIDE_LABEL: Record<Side, string> = { front: "Перед", back: "Спина" };
@@ -28,10 +30,12 @@ interface SideState {
   file: File | null;
   previewUrl: string | null;
   text: string;
+  font: string;
+  textColor: string | null;
   offset: { x: number; y: number };
 }
 const newSide = (printed: boolean): SideState => ({
-  printed, format: "A4", kind: "image", file: null, previewUrl: null, text: "", offset: { x: 0, y: 0 }
+  printed, format: "A4", kind: "image", file: null, previewUrl: null, text: "", font: "montserrat", textColor: null, offset: { x: 0, y: 0 }
 });
 
 const pill = (active: boolean) =>
@@ -68,6 +72,8 @@ export default function CustomPrintPage() {
   const [error, setError] = useState<string | null>(null);
 
   const garmentDef = GARMENTS.find((g) => g.value === garment)!;
+  const rules = GARMENT_RULES[garment];
+  const activeSides: Side[] = rules.sides === 2 ? ["front", "back"] : ["front"];
   const template = getTemplate(garmentDef.templateKey)!;
   const fabricKeys = FABRIC_ORDER.filter((k) => template.fabrics?.includes(k));
   const fabric: FabricKey | null = fabricKeys.length ? (fabricKeys.includes(pickedFabric) ? pickedFabric : fabricKeys[0]) : null;
@@ -80,15 +86,32 @@ export default function CustomPrintPage() {
   const colorObj = colors.find((c) => c.name === pickedColor) ?? colors[0];
   const color = colorObj?.name ?? "";
 
-  const basePrice = fabric ? FABRICS[fabric].defaultPrice : template.defaultPrice ?? 0;
+  const basePrice = fabric ? FABRICS[fabric].defaultPrice : template.defaultPrice ?? BASE_PRICE_FALLBACK[garment] ?? 0;
   const fromPrice = (k: FabricKey) => FABRICS[k].defaultPrice + PRINT_PRICE.A6;
   const sideHasContent = (s: SideState) => s.printed && (s.kind === "image" ? !!s.file : !!s.text.trim());
-  const printTotal = (["front", "back"] as Side[]).reduce((sum, k) => (sides[k].printed ? sum + PRINT_PRICE[sides[k].format] : sum), 0);
+  const printTotal = activeSides.reduce((sum, k) => (sides[k].printed ? sum + PRINT_PRICE[sides[k].format] : sum), 0);
   const unitPrice = basePrice + printTotal;
   const total = unitPrice * quantity;
 
-  const cur = sides[side];
+  const curSide: Side = rules.sides === 2 ? side : "front";
+  const cur = sides[curSide];
+  const font = PRINT_FONTS.find((f) => f.key === cur.font) ?? PRINT_FONTS[0];
   const patch = (s: Side, p: Partial<SideState>) => setSides((prev) => ({ ...prev, [s]: { ...prev[s], ...p } }));
+
+  function changeGarment(g: Garment) {
+    const r = GARMENT_RULES[g];
+    setGarment(g);
+    if (r.sides === 1) setSide("front");
+    // Формат, якого немає для нового виробу, замінюємо на стандартний; зсув скидаємо.
+    setSides((prev) => {
+      const fix = (s: SideState): SideState => ({
+        ...s,
+        format: r.formats.includes(s.format) ? s.format : r.defaultFormat,
+        offset: { x: 0, y: 0 }
+      });
+      return { front: fix(prev.front), back: fix(prev.back) };
+    });
+  }
 
   // Прибираємо object URL, щоб не накопичувати пам'ять.
   useEffect(() => () => {
@@ -99,12 +122,12 @@ export default function CustomPrintPage() {
   function pickFile(f: File | null) {
     if (cur.previewUrl) URL.revokeObjectURL(cur.previewUrl);
     const url = f && f.type.startsWith("image/") ? URL.createObjectURL(f) : null;
-    patch(side, { file: f, previewUrl: url, offset: { x: 0, y: 0 } });
+    patch(curSide, { file: f, previewUrl: url, offset: { x: 0, y: 0 } });
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const filled = (["front", "back"] as Side[]).filter((k) => sideHasContent(sides[k]));
+    const filled = activeSides.filter((k) => sideHasContent(sides[k]));
     if (filled.length === 0) {
       setError("Додайте картинку або напис хоча б на одну сторону.");
       return;
@@ -123,7 +146,10 @@ export default function CustomPrintPage() {
     const spec = filled.map((k) => {
       const s = sides[k];
       const pos = `зсув ${Math.round(s.offset.x)}/${Math.round(s.offset.y)}`;
-      return `${SIDE_LABEL[k]}: ${s.format}${s.kind === "text" ? `, напис «${s.text.trim()}»` : ", картинка"}, ${pos}`;
+      const fnt = PRINT_FONTS.find((f) => f.key === s.font)?.label ?? s.font;
+      const clr = TEXT_COLORS.find((c) => c.hex === s.textColor)?.name ?? "авто";
+      const what = s.kind === "text" ? `, напис «${s.text.trim().replace(/\n/g, " / ")}», шрифт ${fnt}, колір ${clr}` : ", картинка";
+      return `${SIDE_LABEL[k]}: ${s.format}${what}, ${pos}`;
     });
     const fullComment = [`Кількість: ${quantity}. Орієнтовна сума: ₴${total}.`, ...spec, comment].filter(Boolean).join("\n");
 
@@ -140,7 +166,7 @@ export default function CustomPrintPage() {
     if (fits.length > 1) fd.append("fit", FIT_LABEL[fit]);
     if (fabric) fd.append("fabric", fabricTitle(FABRICS[fabric]));
     fd.append("colorName", color);
-    fd.append("text", filled.filter((k) => sides[k].kind === "text").map((k) => `${SIDE_LABEL[k]}: ${sides[k].text.trim()}`).join("; "));
+    fd.append("text", filled.filter((k) => sides[k].kind === "text").map((k) => `${SIDE_LABEL[k]}: ${sides[k].text.trim().replace(/\n/g, " / ")}`).join("; "));
     fd.append("comment", fullComment);
     fd.append("customerName", name);
     fd.append("customerPhone", phone);
@@ -180,22 +206,25 @@ export default function CustomPrintPage() {
           <div className="mx-auto w-full max-w-[300px] aspect-[400/440] max-h-[34vh] md:max-w-none md:aspect-auto md:max-h-none md:h-[clamp(240px,calc(100vh-270px),420px)]">
             <GarmentMockup
               garment={garment}
-              side={side}
+              side={curSide}
               colorHex={colorObj?.hex ?? "#0A0A0A"}
               printed={cur.printed}
               format={cur.format}
               imageUrl={cur.kind === "image" ? cur.previewUrl : null}
               text={cur.kind === "text" ? cur.text : ""}
+              fontFamily={font.family}
+              fontWeight={font.weight}
+              textColor={cur.textColor}
               offset={cur.offset}
-              onOffset={(o) => patch(side, { offset: o })}
+              onOffset={(o) => patch(curSide, { offset: o })}
             />
           </div>
           <div className="text-center px-5 pb-3">
             <p className="font-display font-bold text-sm">{cur.printed ? `Принт ${cur.format}` : "Без принта"}</p>
             <p className="text-[11px] text-bg/60 leading-snug mt-0.5">
-              {cur.printed ? "Принт можна рухати по макету — надрукуємо так, як на макеті" : `${SIDE_LABEL[side]}: без нанесення`}
+              {cur.printed ? "Принт можна рухати по макету — надрукуємо так, як на макеті" : `${SIDE_LABEL[curSide]}: без нанесення`}
             </p>
-            <div className="inline-flex mt-3 p-1 bg-bg/10 rounded-full">
+            {rules.sides === 2 && <div className="inline-flex mt-3 p-1 bg-bg/10 rounded-full">
               {(["front", "back"] as Side[]).map((k) => (
                 <button
                   type="button"
@@ -206,7 +235,7 @@ export default function CustomPrintPage() {
                   {SIDE_LABEL[k]}
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
         </div>
 
@@ -215,9 +244,9 @@ export default function CustomPrintPage() {
           <h1 className="font-display font-extrabold text-2xl md:text-3xl pt-6 pb-1">СТВОРИ СВІЙ ПРИНТ</h1>
 
           <Section title="Річ">
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5">
               {GARMENTS.map((g) => (
-                <button type="button" key={g.value} onClick={() => setGarment(g.value)} className={`py-3 ${pill(garment === g.value)}`}>
+                <button type="button" key={g.value} onClick={() => changeGarment(g.value)} className={`py-3 ${pill(garment === g.value)}`}>
                   {g.label}
                 </button>
               ))}
@@ -277,30 +306,30 @@ export default function CustomPrintPage() {
             </div>
           </Section>
 
-          <Section title="Формат принта" aside={SIDE_WHERE[side]}>
+          <Section title="Формат принта" aside={rules.sides === 2 ? SIDE_WHERE[curSide] : undefined}>
             {cur.printed ? (
-              <div className="grid grid-cols-4 gap-2.5">
-                {PRINT_FORMATS.map((f) => (
-                  <button type="button" key={f} onClick={() => patch(side, { format: f, offset: { x: 0, y: 0 } })} className={`py-3 ${pill(cur.format === f)}`}>
+              <div className="grid gap-2.5" style={{ gridTemplateColumns: `repeat(${rules.formats.length}, minmax(0, 1fr))` }}>
+                {rules.formats.map((f) => (
+                  <button type="button" key={f} onClick={() => patch(curSide, { format: f, offset: { x: 0, y: 0 } })} className={`py-3 ${pill(cur.format === f)}`}>
                     {f}
                   </button>
                 ))}
               </div>
             ) : (
-              <button type="button" onClick={() => patch(side, { printed: true })} className="w-full py-3 border border-dashed border-line text-sm font-semibold">
-                + Додати принт {SIDE_WHERE[side]}
+              <button type="button" onClick={() => patch(curSide, { printed: true })} className="w-full py-3 border border-dashed border-line text-sm font-semibold">
+                + Додати принт{rules.sides === 2 ? ` ${SIDE_WHERE[curSide]}` : ""}
               </button>
             )}
           </Section>
 
           {cur.printed && (
-            <Section title="Що друкуємо" aside={SIDE_WHERE[side]}>
+            <Section title="Що друкуємо" aside={rules.sides === 2 ? SIDE_WHERE[curSide] : undefined}>
               <div className="grid grid-cols-2 p-1 bg-paper/10 rounded mb-3">
                 {(["image", "text"] as const).map((k) => (
                   <button
                     type="button"
                     key={k}
-                    onClick={() => patch(side, { kind: k })}
+                    onClick={() => patch(curSide, { kind: k })}
                     className={`py-2.5 text-sm font-semibold rounded ${cur.kind === k ? "bg-paper text-bg" : "text-paper"}`}
                   >
                     {k === "image" ? "Картинка" : "Напис"}
@@ -315,20 +344,55 @@ export default function CustomPrintPage() {
                   <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" className="hidden" onChange={(e) => pickFile(e.target.files?.[0] ?? null)} />
                 </label>
               ) : (
-                <input
-                  value={cur.text}
-                  onChange={(e) => patch(side, { text: e.target.value })}
-                  maxLength={40}
-                  placeholder="Напис для нанесення"
-                  className="w-full bg-bgSoft border border-line px-4 py-3 text-sm"
-                />
+                <div>
+                  <textarea
+                    value={cur.text}
+                    onChange={(e) => patch(curSide, { text: e.target.value.split("\n").slice(0, 3).join("\n") })}
+                    maxLength={60}
+                    rows={2}
+                    placeholder="Напис для нанесення (до 3 рядків)"
+                    className="w-full bg-bgSoft border border-line px-4 py-3 text-sm resize-none"
+                  />
+
+                  <p className="text-xs text-muted mt-4 mb-2">Шрифт</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {PRINT_FONTS.map((f) => (
+                      <button
+                        type="button"
+                        key={f.key}
+                        onClick={() => patch(curSide, { font: f.key })}
+                        className={`px-1 py-2.5 text-center leading-tight ${pill(cur.font === f.key)}`}
+                      >
+                        <span className="block text-lg" style={{ fontFamily: f.family, fontWeight: f.weight }}>Аб Ab</span>
+                        <span className="block text-[10px] font-normal opacity-70 mt-0.5">{f.label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="text-xs text-muted mt-4 mb-2">Колір напису</p>
+                  <div className="flex flex-wrap gap-2.5">
+                    {TEXT_COLORS.map((c) => (
+                      <button
+                        type="button"
+                        key={c.name}
+                        title={c.name}
+                        aria-label={c.name}
+                        onClick={() => patch(curSide, { textColor: c.hex })}
+                        style={c.hex ? { backgroundColor: c.hex } : undefined}
+                        className={`h-9 rounded-full border text-[10px] font-semibold ${c.hex ? "w-9" : "px-3 bg-bgSoft"} ${cur.textColor === c.hex ? "border-bg ring-2 ring-paper" : "border-paper/25"}`}
+                      >
+                        {c.hex ? "" : "Авто"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
 
               <button
                 type="button"
                 onClick={() => {
                   if (cur.previewUrl) URL.revokeObjectURL(cur.previewUrl);
-                  patch(side, newSide(false));
+                  patch(curSide, { ...newSide(false), format: rules.defaultFormat });
                 }}
                 className="mt-4 mx-auto flex items-center gap-2.5 px-5 py-2.5 rounded-full border border-line bg-bgSoft text-sm"
               >
@@ -351,7 +415,7 @@ export default function CustomPrintPage() {
               <span className="text-muted">{garmentDef.label}{fabric ? ` ${FABRICS[fabric].label.toLowerCase()} ${FABRICS[fabric].gsm} г/м²` : ""}</span>
               <span>₴ {basePrice}</span>
             </div>
-            {(["front", "back"] as Side[]).map((k) => (
+            {activeSides.map((k) => (
               <div key={k} className="flex justify-between">
                 <span className="text-muted">Принт · {SIDE_LABEL[k].toLowerCase()}{sides[k].printed ? ` ${sides[k].format}` : ""}</span>
                 <span>{sides[k].printed ? (sideHasContent(sides[k]) ? `₴ ${PRINT_PRICE[sides[k].format]}` : "ще не додано") : "—"}</span>
