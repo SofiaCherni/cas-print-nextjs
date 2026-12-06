@@ -3,23 +3,21 @@ import {
   Pacifico, Lobster, Russo_One, Rubik_Mono_One, Marck_Script, Press_Start_2P
 } from "next/font/google";
 
-// Усі шрифти мають кирилицю. preload вимкнено, щоб не вантажити 12 файлів одразу:
-// браузер підтягує шрифт, коли його обирають.
-const sub = ["cyrillic", "latin"] as ("cyrillic" | "latin")[];
-const base = { subsets: sub, display: "swap" as const, preload: false };
-
-const montserrat = Montserrat({ ...base });
-const oswald = Oswald({ ...base });
-const unbounded = Unbounded({ ...base });
-const playfair = Playfair_Display({ ...base });
-const caveat = Caveat({ ...base });
-const comfortaa = Comfortaa({ ...base });
-const pacifico = Pacifico({ ...base, weight: "400" });
-const lobster = Lobster({ ...base, weight: "400" });
-const russo = Russo_One({ ...base, weight: "400" });
-const rubikMono = Rubik_Mono_One({ ...base, weight: "400" });
-const marck = Marck_Script({ ...base, weight: "400" });
-const pressStart = Press_Start_2P({ ...base, weight: "400" });
+// Усі шрифти мають кирилицю. next/font вимагає літеральних значень у виклику
+// (без spread і змінних), тому параметри повторені в кожному рядку.
+// preload: false — щоб не вантажити 12 файлів одразу: шрифт підтягується, коли його обирають.
+const montserrat = Montserrat({ subsets: ["cyrillic", "latin"], display: "swap", preload: false });
+const oswald = Oswald({ subsets: ["cyrillic", "latin"], display: "swap", preload: false });
+const unbounded = Unbounded({ subsets: ["cyrillic", "latin"], display: "swap", preload: false });
+const playfair = Playfair_Display({ subsets: ["cyrillic", "latin"], display: "swap", preload: false });
+const caveat = Caveat({ subsets: ["cyrillic", "latin"], display: "swap", preload: false });
+const comfortaa = Comfortaa({ subsets: ["cyrillic", "latin"], display: "swap", preload: false });
+const pacifico = Pacifico({ subsets: ["cyrillic", "latin"], weight: "400", display: "swap", preload: false });
+const lobster = Lobster({ subsets: ["cyrillic", "latin"], weight: "400", display: "swap", preload: false });
+const russo = Russo_One({ subsets: ["cyrillic", "latin"], weight: "400", display: "swap", preload: false });
+const rubikMono = Rubik_Mono_One({ subsets: ["cyrillic", "latin"], weight: "400", display: "swap", preload: false });
+const marck = Marck_Script({ subsets: ["cyrillic", "latin"], weight: "400", display: "swap", preload: false });
+const pressStart = Press_Start_2P({ subsets: ["cyrillic", "latin"], weight: "400", display: "swap", preload: false });
 
 export interface PrintFont {
   key: string;
